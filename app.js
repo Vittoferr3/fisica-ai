@@ -1,5 +1,6 @@
 import * as calc from "./calc.js";
 import * as P from "./prompt.js";
+import * as Z from "./pezzi.js";
 
 // Modello: Gemma 4 E2B in versione "mobile" (quantizzata a 2 bit, ~2,6 GB in tutto).
 const MODELLO = "onnx-community/gemma-4-E2B-it-qat-mobile-ONNX";
@@ -87,11 +88,7 @@ async function caricaArgomenti() {
 
 // ---------- modalità 1: AI nel telefono ----------
 async function modelloScaricato() {
-  try {
-    const c = await caches.open(CACHE);
-    const chiavi = await c.keys();
-    return chiavi.some((r) => r.url.includes("decoder_model_merged_q2f16.onnx_data"));
-  } catch { return false; }
+  try { return (await Z.statoPezzi(MODELLO)).completo; } catch { return false; }
 }
 
 async function controllaDispositivo() {
@@ -108,6 +105,15 @@ async function controllaDispositivo() {
   $("btnCarica").textContent = scaricato ? "Carica il modello" : "Scarica e carica il modello (2,6 GB)";
   $("btnElimina").hidden = !scaricato;
   diagnostica(gpu);
+  // La tabella embed_tokens è un unico blocco da 1,3 GB: se la scheda grafica non lo accetta,
+  // l'unica configurazione possibile è metterla sul processore.
+  try {
+    if (gpu && gpu.limits.maxBufferSize < 1296564224 && !$("dove").dataset.scelto) {
+      $("dove").value = "misto";
+      $("dove").options[0].disabled = true;
+      $("dove").options[0].textContent = "Tutto sulla scheda grafica (non possibile su questo dispositivo)";
+    }
+  } catch {}
   return !!gpu;
 }
 
@@ -150,7 +156,9 @@ async function diagnostica(adattatore) {
       totale += n;
       righe.push(`  ${r.url.split("/").pop().padEnd(40)} ${n ? mb(n) : "?"}`);
     }
-    righe.unshift(`File del modello salvati: ${modello.length} (${mb(totale)}; completo ≈ 2600 MB, 15 file)`);
+    righe.unshift(`File piccoli e medi salvati: ${modello.length} (${mb(totale)})`);
+    const z = await Z.statoPezzi(MODELLO);
+    righe.unshift(`File grandi: ${z.fatti} pezzi su ${z.totali} (${mb(z.byte)} di ${mb(Z.BYTE_GRANDI)})${z.completo ? " ✓" : ""}`);
   } catch (e) { righe.push("Cache non leggibile: " + e.message); }
   if (adattatore) {
     try {
@@ -208,6 +216,13 @@ $("btnCarica").onclick = async () => {
       : base;
     annota(`Avvio caricamento · dispositivo: ${JSON.stringify(device)}`);
     try {
+      // 1) i due file grandi, a pezzi da 50 MB (riprende da dove si era fermato)
+      await Z.scaricaGrandi(MODELLO, (b, t, f, n) =>
+        cambiaFase("pezzi", `Scaricamento dei file grandi: ${mb(b)} di ${mb(t)} (${Math.floor((100 * b) / t)}%) · pezzo ${f} di ${n}`), annota);
+      annota("File grandi completi");
+      // 2) la libreria legge i file grandi dai pezzi, tutti gli altri dalla sua cache normale
+      T.env.useCustomCache = true;
+      T.env.customCache = await Z.cachePersonalizzata(MODELLO, CACHE);
       processor = await T.AutoProcessor.from_pretrained(MODELLO, { progress_callback: progresso });
       annota("Processore pronto");
       const caricamento = T.Gemma4ForConditionalGeneration.from_pretrained(MODELLO, {
@@ -245,6 +260,7 @@ $("btnElimina").onclick = async () => {
     return;
   }
   await caches.delete(CACHE);
+  await caches.delete(Z.CACHE_PEZZI);
   delete $("btnElimina").dataset.conferma;
   $("btnElimina").textContent = "Elimina il modello dal telefono";
   stato($("statoModello"), "Modello eliminato.");

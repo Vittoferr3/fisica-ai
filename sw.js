@@ -1,9 +1,9 @@
 // Service worker: salva l'app nel dispositivo così si apre anche senza internet.
 // I file del modello NON passano di qui: li salva la libreria transformers.js nella sua cache.
-const VERSIONE = "fisica-ai-v4";
+const VERSIONE = "fisica-ai-v5";
 const LIBRERIA = "https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.3.2/dist/transformers.min.js";
 const FILE = [
-  "./", "index.html", "app.js", "calc.js", "prompt.js", "argomenti.json", "manifest.webmanifest",
+  "./", "index.html", "app.js", "calc.js", "prompt.js", "pezzi.js", "argomenti.json", "manifest.webmanifest",
   "icona-180.png", "icona-512.png",
   "lib/ort-wasm-simd-threaded.asyncify.mjs", "lib/ort-wasm-simd-threaded.asyncify.wasm",
 ];
