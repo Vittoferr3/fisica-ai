@@ -125,20 +125,36 @@ $("btnCarica").onclick = async () => {
       };
     }
     const gpu = "gpu" in navigator && (await navigator.gpu.requestAdapter().catch(() => null));
+    // Fasi: 1) lettura/scaricamento dei file (con percentuale) 2) preparazione nella scheda grafica.
+    // Un orologio mostra da quanto dura la fase in corso, così si vede che l'app non è bloccata.
     const file = {};
+    let fase = "avvio", testo = "Avvio…", inizioFase = Date.now();
+    const mostra = () => stato(el, `${testo} · ${Math.round((Date.now() - inizioFase) / 1000)} s — non chiudere l'app`);
+    // l'orologio riparte solo quando cambia la fase, non a ogni aggiornamento della percentuale
+    const cambiaFase = (nuova, t) => { if (nuova !== fase) inizioFase = Date.now(); fase = nuova; testo = t; mostra(); };
+    const orologio = setInterval(mostra, 1000);
     const progresso = (i) => {
       if (i.status === "progress" && i.total) {
         file[i.file] = [i.loaded, i.total];
         const [l, t] = Object.values(file).reduce((a, [x, y]) => [a[0] + x, a[1] + y], [0, 0]);
-        stato(el, `Scaricamento: ${mb(l)} di ${mb(t)} (${Math.floor((100 * l) / t)}%) — non chiudere l'app`);
-      } else if (i.status === "ready" || i.status === "done") {
-        stato(el, "Preparazione del modello in memoria… (può richiedere un minuto)");
+        cambiaFase("file", `Scaricamento o lettura dei file: ${mb(l)} di ${mb(t)} (${Math.floor((100 * l) / t)}%)`);
       }
     };
-    processor = await T.AutoProcessor.from_pretrained(MODELLO, { progress_callback: progresso });
-    model = await T.Gemma4ForConditionalGeneration.from_pretrained(MODELLO, {
-      dtype: DTYPE, device: gpu ? "webgpu" : "wasm", progress_callback: progresso,
-    });
+    try {
+      processor = await T.AutoProcessor.from_pretrained(MODELLO, { progress_callback: progresso });
+      const caricamento = T.Gemma4ForConditionalGeneration.from_pretrained(MODELLO, {
+        dtype: DTYPE, device: gpu ? "webgpu" : "wasm",
+        progress_callback: (i) => {
+          progresso(i);
+          // quando tutti i file noti sono completi, resta solo la preparazione nella scheda grafica
+          // il modello ha 4 file di pesi (.onnx_data): embed_tokens, decoder, vision_encoder, audio_encoder
+          const pesi = Object.entries(file).filter(([n]) => n.endsWith(".onnx_data"));
+          if (i.status === "done" && pesi.length >= 4 && pesi.every(([, [l, t]]) => l >= t))
+            cambiaFase("prep", "File pronti. Preparazione del modello nella scheda grafica (può richiedere alcuni minuti)");
+        },
+      });
+      model = await caricamento;
+    } finally { clearInterval(orologio); }
     stato(el, "Modello pronto ✓");
     $("lavoro").hidden = false;
     $("btnCarica").hidden = true;
