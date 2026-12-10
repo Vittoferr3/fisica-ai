@@ -46,6 +46,8 @@
   details { margin: 8px 0; color: var(--tenue); font-size: 14px; }
   details div { white-space: pre-wrap; margin-top: 6px; }
   .scroll { overflow-x: auto; }
+  pre.diag { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; background: var(--bg); padding: 8px; border-radius: 8px; max-height: 320px; overflow-y: auto; }
+  pre.diag:empty { display: none; }
   table { border-collapse: collapse; width: 100%; font-size: 14px; }
   td, th { border-bottom: 1px solid var(--bordo); padding: 6px; text-align: left; font-family: ui-monospace, Menlo, monospace; }
   th { font-family: inherit; color: var(--tenue); }
@@ -71,9 +73,20 @@
       <p class="nota" id="dispositivo">Controllo il telefono…</p>
       <p class="avviso">Su iPhone e iPad con 6 GB di memoria o meno il modello è <b>al limite</b>: se l'app si chiude o si ricarica
         da sola, il dispositivo non ha abbastanza memoria. In quel caso usa la scheda «Con app esterna».</p>
+      <label for="dove">Dove eseguire il modello</label>
+      <select id="dove">
+        <option value="gpu">Tutto sulla scheda grafica (più veloce)</option>
+        <option value="misto">Tabella grande sul processore (se il caricamento si blocca)</option>
+      </select>
       <button id="btnCarica">Carica il modello</button>
       <button id="btnElimina" class="secondario" hidden>Elimina il modello dal telefono</button>
       <p class="stato" id="statoModello"></p>
+      <details id="diag">
+        <summary>Diagnostica (per segnalare problemi)</summary>
+        <pre id="diagnostica" class="diag"></pre>
+        <pre id="registro" class="diag"></pre>
+        <button id="btnCopiaDiag" class="secondario">Copia diagnostica</button>
+      </details>
     </section>
 
     <div id="lavoro" hidden>

@@ -107,7 +107,60 @@ async function controllaDispositivo() {
     "<br>" + (scaricato ? "✓ Modello già scaricato: funziona offline" : "Modello non ancora scaricato (~2,6 GB, serve il Wi-Fi una volta sola)") + spazio;
   $("btnCarica").textContent = scaricato ? "Carica il modello" : "Scarica e carica il modello (2,6 GB)";
   $("btnElimina").hidden = !scaricato;
+  diagnostica(gpu);
   return !!gpu;
+}
+
+// ---------- diagnostica: cosa è già salvato e cosa permette la scheda grafica ----------
+const registro = [];
+function annota(testo) {
+  const ora = new Date().toLocaleTimeString("it-IT");
+  registro.push(`${ora}  ${testo}`);
+  if (registro.length > 40) registro.shift();
+  $("registro").textContent = registro.join("\n");
+}
+
+// errori e avvisi interni (libreria, scheda grafica) finiscono nel registro
+for (const tipo of ["error", "warn"]) {
+  const originale = console[tipo].bind(console);
+  console[tipo] = (...a) => {
+    originale(...a);
+    try { annota(`${tipo === "error" ? "errore" : "avviso"} interno: ${a.map((x) => x?.message || String(x)).join(" ").slice(0, 300)}`); } catch {}
+  };
+}
+addEventListener("error", (e) => annota("errore pagina: " + e.message));
+addEventListener("unhandledrejection", (e) => annota("errore non gestito: " + (e.reason?.message || e.reason)));
+
+$("btnCopiaDiag").onclick = async () => {
+  const t = $("diagnostica").textContent + "\n\nREGISTRO\n" + $("registro").textContent;
+  try { await navigator.clipboard.writeText(t); $("btnCopiaDiag").textContent = "Copiato ✓"; }
+  catch { $("btnCopiaDiag").textContent = "Copia non riuscita: fai uno screenshot"; }
+};
+
+async function diagnostica(adattatore) {
+  const righe = [];
+  try {
+    const c = await caches.open(CACHE);
+    const chiavi = await c.keys();
+    const modello = chiavi.filter((r) => r.url.includes("gemma-4"));
+    let totale = 0;
+    for (const r of modello) {
+      const risp = await c.match(r);
+      const n = Number(risp?.headers.get("content-length")) || 0;
+      totale += n;
+      righe.push(`  ${r.url.split("/").pop().padEnd(40)} ${n ? mb(n) : "?"}`);
+    }
+    righe.unshift(`File del modello salvati: ${modello.length} (${mb(totale)}; completo ≈ 2600 MB, 15 file)`);
+  } catch (e) { righe.push("Cache non leggibile: " + e.message); }
+  if (adattatore) {
+    try {
+      const L = adattatore.limits;
+      righe.push(`Scheda grafica: maxBufferSize ${mb(L.maxBufferSize)}, maxStorageBufferBindingSize ${mb(L.maxStorageBufferBindingSize)}`);
+      righe.push(`  shader-f16: ${adattatore.features.has("shader-f16") ? "sì" : "no"}`);
+    } catch (e) { righe.push("Limiti della scheda grafica non leggibili: " + e.message); }
+  }
+  righe.push(`Browser: ${navigator.userAgent}`);
+  $("diagnostica").textContent = righe.join("\n");
 }
 
 $("btnCarica").onclick = async () => {
@@ -133,33 +186,52 @@ $("btnCarica").onclick = async () => {
     // l'orologio riparte solo quando cambia la fase, non a ogni aggiornamento della percentuale
     const cambiaFase = (nuova, t) => { if (nuova !== fase) inizioFase = Date.now(); fase = nuova; testo = t; mostra(); };
     const orologio = setInterval(mostra, 1000);
+    const ultimoStato = {};
     const progresso = (i) => {
+      // nel registro: inizio/fine di ogni file, non ogni singolo pezzo scaricato
+      if (i.file && i.status !== "progress" && ultimoStato[i.file] !== i.status) {
+        ultimoStato[i.file] = i.status;
+        annota(`${i.status}: ${i.file}`);
+      }
       if (i.status === "progress" && i.total) {
         file[i.file] = [i.loaded, i.total];
         const [l, t] = Object.values(file).reduce((a, [x, y]) => [a[0] + x, a[1] + y], [0, 0]);
         cambiaFase("file", `Scaricamento o lettura dei file: ${mb(l)} di ${mb(t)} (${Math.floor((100 * l) / t)}%)`);
       }
     };
+    // Dove eseguire: "gpu" = tutto sulla scheda grafica; "misto" = la tabella embed_tokens (1,3 GB,
+    // usata solo per cercare righe) e l'audio sul processore, il resto sulla scheda grafica.
+    const scelta = $("dove").value;
+    const base = gpu ? "webgpu" : "wasm";
+    const device = scelta === "misto" && gpu
+      ? { embed_tokens: "wasm", audio_encoder: "wasm", decoder_model_merged: "webgpu", vision_encoder: "webgpu" }
+      : base;
+    annota(`Avvio caricamento · dispositivo: ${JSON.stringify(device)}`);
     try {
       processor = await T.AutoProcessor.from_pretrained(MODELLO, { progress_callback: progresso });
+      annota("Processore pronto");
       const caricamento = T.Gemma4ForConditionalGeneration.from_pretrained(MODELLO, {
-        dtype: DTYPE, device: gpu ? "webgpu" : "wasm",
+        dtype: DTYPE, device,
         progress_callback: (i) => {
           progresso(i);
           // quando tutti i file noti sono completi, resta solo la preparazione nella scheda grafica
           // il modello ha 4 file di pesi (.onnx_data): embed_tokens, decoder, vision_encoder, audio_encoder
           const pesi = Object.entries(file).filter(([n]) => n.endsWith(".onnx_data"));
-          if (i.status === "done" && pesi.length >= 4 && pesi.every(([, [l, t]]) => l >= t))
+          if (i.status === "done" && pesi.length >= 4 && pesi.every(([, [l, t]]) => l >= t)) {
             cambiaFase("prep", "File pronti. Preparazione del modello nella scheda grafica (può richiedere alcuni minuti)");
+            annota("Tutti i file pronti: preparazione nella scheda grafica");
+          }
         },
       });
       model = await caricamento;
     } finally { clearInterval(orologio); }
+    annota("Modello pronto");
     stato(el, "Modello pronto ✓");
     $("lavoro").hidden = false;
     $("btnCarica").hidden = true;
   } catch (e) {
     console.error(e);
+    annota("ERRORE: " + (e?.stack || e?.message || e));
     stato(el, "Errore: " + (e?.message || e) + " — se il telefono ha poca memoria, usa la modalità «Con app esterna».", true);
     $("btnCarica").disabled = false;
   }
