@@ -6,6 +6,7 @@ import * as Z from "./pezzi.js";
 const MODELLO = "onnx-community/gemma-4-E2B-it-qat-mobile-ONNX";
 const DTYPE = { embed_tokens: "q2f16", decoder_model_merged: "q2f16", vision_encoder: "fp16", audio_encoder: "q2f16" };
 const CACHE = "transformers-cache";
+const VERSIONE_APP = "6";
 // Libreria ufficiale da npm (stessa versione collaudata), servita da jsDelivr; il service worker la salva per l'offline.
 const LIBRERIA = "https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.3.2/dist/transformers.min.js";
 
@@ -167,6 +168,7 @@ async function diagnostica(adattatore) {
       righe.push(`  shader-f16: ${adattatore.features.has("shader-f16") ? "sì" : "no"}`);
     } catch (e) { righe.push("Limiti della scheda grafica non leggibili: " + e.message); }
   }
+  righe.push(`Versione app: ${VERSIONE_APP}`);
   righe.push(`Browser: ${navigator.userAgent}`);
   $("diagnostica").textContent = righe.join("\n");
 }
@@ -363,4 +365,14 @@ $("btnVerificaEst").onclick = () => mostraVerifica($("verificaEst"), $("risposta
 try { const s = localStorage.getItem("scheda"); if (s) document.querySelector(`[data-scheda="${s}"]`)?.click(); } catch {}
 caricaArgomenti().catch((e) => stato($("statoModello"), "Errore nel caricare gli argomenti: " + e.message, true));
 controllaDispositivo();
-if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+$("versione").textContent = "Versione " + VERSIONE_APP;
+if ("serviceWorker" in navigator) {
+  // Quando arriva una versione nuova dell'app, ricarica la pagina una volta per usarla subito.
+  const cerano = !!navigator.serviceWorker.controller;
+  let ricaricata = false;
+  navigator.serviceWorker.addEventListener("controllerchange", () => {
+    if (cerano && !ricaricata && !model) { ricaricata = true; location.reload(); }
+  });
+  navigator.serviceWorker.register("sw.js", { updateViaCache: "none" })
+    .then((r) => r.update()).catch(() => {});
+}
