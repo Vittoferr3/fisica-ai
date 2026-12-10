@@ -1,0 +1,68 @@
+{
+  "_istruzioni": "Modifica liberamente questo file: aggiungi, togli o rinomina argomenti. 'formule' e 'consigli' vengono date al modello come riferimento.",
+  "generale": {
+    "nome": "Generale (rileva tu l'argomento)",
+    "formule": "",
+    "consigli": "Individua prima l'argomento del problema e le leggi fisiche coinvolte."
+  },
+  "cinematica": {
+    "nome": "Cinematica",
+    "formule": "Moto uniforme: x = x0 + v t. Moto uniformemente accelerato: x = x0 + v0 t + (1/2) a t^2; v = v0 + a t; v^2 = v0^2 + 2 a (x - x0). Proiettile: x = v0 cos(θ) t; y = y0 + v0 sin(θ) t - (1/2) g t^2; gittata (stessa quota) R = v0^2 sin(2θ)/g. Moto circolare uniforme: v = ω r; a_c = v^2/r = ω^2 r; T = 2π/ω.",
+    "consigli": "Fissa un sistema di riferimento e i segni (asse y verso l'alto => a = -g). Separa i moti lungo x e y."
+  },
+  "dinamica": {
+    "nome": "Dinamica (leggi di Newton)",
+    "formule": "ΣF = m a. Peso P = m g. Attrito: f_s ≤ μs N; f_k = μk N. Piano inclinato: P∥ = m g sin(θ), P⊥ = m g cos(θ). Molla: F = -k x. Forza centripeta: F_c = m v^2 / r.",
+    "consigli": "Disegna (descrivi) il diagramma di corpo libero per ogni corpo; scrivi ΣF = m a lungo ogni asse; per corpi collegati da funi ideali la tensione è la stessa e l'accelerazione pure."
+  },
+  "energia": {
+    "nome": "Lavoro ed energia",
+    "formule": "L = F d cos(θ). K = (1/2) m v^2. U_g = m g h. U_el = (1/2) k x^2. Teorema dell'energia cinetica: L_tot = ΔK. Conservazione: K_i + U_i = K_f + U_f (+ |L_attrito| se presente: E_i = E_f + f_k d). Potenza P = L/t = F v.",
+    "consigli": "Verifica se agiscono forze non conservative (attrito): in quel caso l'energia meccanica non si conserva."
+  },
+  "quantita_di_moto": {
+    "nome": "Quantità di moto e urti",
+    "formule": "p = m v. Impulso J = F Δt = Δp. Conservazione (sistema isolato): Σ m_i v_i = costante. Urto anelastico totale: v_f = (m1 v1 + m2 v2)/(m1 + m2). Urto elastico 1D: v1' = ((m1 - m2) v1 + 2 m2 v2)/(m1 + m2); v2' = ((m2 - m1) v2 + 2 m1 v1)/(m1 + m2).",
+    "consigli": "La quantità di moto si conserva negli urti; l'energia cinetica solo negli urti elastici. Attenzione ai segni delle velocità."
+  },
+  "rotazioni": {
+    "nome": "Corpo rigido e rotazioni",
+    "formule": "τ = r F sin(θ). Στ = I α. L = I ω. K_rot = (1/2) I ω^2. Rotolamento puro: v = ω R. Momenti d'inerzia: anello I = M R^2; disco/cilindro pieno I = (1/2) M R^2; sfera piena I = (2/5) M R^2; asta (centro) I = (1/12) M L^2; asta (estremo) I = (1/3) M L^2. Steiner: I = I_cm + M d^2.",
+    "consigli": "Per l'equilibrio: ΣF = 0 e Στ = 0 rispetto a un polo comodo."
+  },
+  "gravitazione": {
+    "nome": "Gravitazione",
+    "formule": "F = G m1 m2 / r^2. U = -G m1 m2 / r. Orbita circolare: v = sqrt(G M / r). Terza legge di Keplero: T^2 = 4π^2 r^3 / (G M). Velocità di fuga: v = sqrt(2 G M / R).",
+    "consigli": "r è la distanza dal centro del pianeta, non dalla superficie."
+  },
+  "fluidi": {
+    "nome": "Fluidi",
+    "formule": "p = F/A. Stevino: p = p0 + ρ g h. Archimede: F_A = ρ_fluido g V_immerso. Continuità: A1 v1 = A2 v2. Bernoulli: p + (1/2) ρ v^2 + ρ g h = costante.",
+    "consigli": "p0 atmosferica ≈ 1.013e5 Pa. Densità acqua 1000 kg/m^3."
+  },
+  "termodinamica": {
+    "nome": "Calore e termodinamica",
+    "formule": "Q = m c ΔT. Calore latente: Q = m L. Gas perfetti: p V = n R T. Primo principio: ΔU = Q - L. Gas monoatomico: U = (3/2) n R T. Isoterma: L = n R T ln(V2/V1). Isobara: L = p ΔV. Rendimento: η = L/Q_ass; Carnot: η = 1 - T_f/T_c. Entropia (reversibile, T costante): ΔS = Q/T.",
+    "consigli": "Temperature in kelvin nelle leggi dei gas e nel rendimento (T[K] = T[°C] + 273.15). Calore specifico acqua 4186 J/(kg K)."
+  },
+  "elettrostatica": {
+    "nome": "Elettrostatica",
+    "formule": "Coulomb: F = k_e q1 q2 / r^2. Campo carica puntiforme: E = k_e q / r^2. Potenziale: V = k_e q / r. U = q V. Condensatore piano: C = ε0 A / d; Q = C V; energia U = (1/2) C V^2. Serie: 1/C = Σ 1/C_i; parallelo: C = Σ C_i. Gauss: Φ = Q_int / ε0.",
+    "consigli": "I campi si sommano vettorialmente: scomponi in componenti."
+  },
+  "circuiti": {
+    "nome": "Circuiti elettrici",
+    "formule": "Ohm: V = R I. Potenza P = V I = R I^2 = V^2/R. Serie: R = Σ R_i; parallelo: 1/R = Σ 1/R_i. Kirchhoff: Σ I (nodo) = 0; Σ ΔV (maglia) = 0. Circuito RC: τ = R C; carica q(t) = Q (1 - exp(-t/τ)).",
+    "consigli": "Semplifica il circuito un passo alla volta, poi torna indietro per trovare correnti e tensioni sui singoli elementi."
+  },
+  "magnetismo": {
+    "nome": "Magnetismo e induzione",
+    "formule": "Forza di Lorentz: F = q v B sin(θ). Filo: F = I L B sin(θ). Raggio di ciclotrone: r = m v / (q B). Filo rettilineo: B = μ0 I / (2π r). Solenoide: B = μ0 n I. Flusso Φ = B A cos(θ). Faraday-Lenz: ε = -ΔΦ/Δt. Barra mobile: ε = B L v.",
+    "consigli": "Usa la regola della mano destra per i versi; specifica la direzione nella risposta."
+  },
+  "onde_ottica": {
+    "nome": "Onde e ottica",
+    "formule": "v = λ f. Corda: v = sqrt(T/μ). Suono in aria ≈ 343 m/s. Riflessione: θi = θr. Snell: n1 sin(θ1) = n2 sin(θ2). Lenti/specchi: 1/p + 1/q = 1/f; ingrandimento G = -q/p. Doppia fenditura: d sin(θ) = m λ.",
+    "consigli": "Rispetta la convenzione dei segni per lenti e specchi (immagini virtuali hanno q < 0)."
+  }
+}

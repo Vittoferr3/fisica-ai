@@ -1,0 +1,262 @@
+import * as calc from "./calc.js";
+import * as P from "./prompt.js";
+
+// Modello: Gemma 4 E2B in versione "mobile" (quantizzata a 2 bit, ~2,6 GB in tutto).
+const MODELLO = "onnx-community/gemma-4-E2B-it-qat-mobile-ONNX";
+const DTYPE = { embed_tokens: "q2f16", decoder_model_merged: "q2f16", vision_encoder: "fp16", audio_encoder: "q2f16" };
+const CACHE = "transformers-cache";
+// Libreria ufficiale da npm (stessa versione collaudata), servita da jsDelivr; il service worker la salva per l'offline.
+const LIBRERIA = "https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.3.2/dist/transformers.min.js";
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+let argomenti = {};
+let T = null, processor = null, model = null, fermatore = null;
+let foto = []; // data URL delle foto ridotte
+
+// ---------- utilità ----------
+function stato(el, testo, errore = false) {
+  el.textContent = testo;
+  el.classList.toggle("errore", errore);
+}
+const mb = (b) => (b / 1e6).toFixed(0) + " MB";
+
+function riduci(file, lato = 1280) {
+  return new Promise((ok, ko) => {
+    const img = new Image();
+    img.onload = () => {
+      const s = Math.min(1, lato / Math.max(img.width, img.height));
+      const c = document.createElement("canvas");
+      c.width = Math.round(img.width * s);
+      c.height = Math.round(img.height * s);
+      c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(img.src);
+      ok(c.toDataURL("image/jpeg", 0.9));
+    };
+    img.onerror = () => ko(new Error("Immagine non leggibile: " + file.name));
+    img.src = URL.createObjectURL(file);
+  });
+}
+
+// Separa il "ragionamento" (<|channel>thought ... <channel|>) dalla risposta e toglie i token speciali.
+function pulisci(grezzo) {
+  let pensiero = "";
+  const risposta = grezzo.replace(/<\|channel>thought\n?([\s\S]*?)(<channel\|>|$)/g, (_, t) => { pensiero += t; return ""; });
+  const via = (s) => s.replace(/<\|[a-z_]+>|<[a-z_]+\|>|<(eos|bos|pad)>/g, "").trim();
+  return { pensiero: via(pensiero), risposta: via(risposta) };
+}
+
+function mostraVerifica(contenitore, testo) {
+  const blocco = calc.estraiBlocco(testo);
+  if (!blocco) {
+    contenitore.innerHTML = "<p class='nota'>Nessun blocco <code>```calcoli</code> trovato: i numeri non sono stati verificati.</p>";
+    return;
+  }
+  const righe = calc.esegui(blocco).map((r) => r.errore
+    ? `<tr><td colspan="2">${esc(r.riga)}</td><td class="errore">${esc(r.errore)}</td></tr>`
+    : `<tr><td>${esc(r.nome)}</td><td>${esc(r.espressione)}</td><td class="num">${esc(calc.formatta(r.valore))}</td></tr>`).join("");
+  contenitore.innerHTML = `<h3>Verifica dei calcoli</h3>
+    <p class="nota">Ricalcolati esattamente dal telefono a partire dalle formule del modello. Se non coincidono con la risposta,
+    il modello ha sbagliato un conto: fidati di questi. Se però la formula è sbagliata, anche il calcolo esatto lo sarà.</p>
+    <div class="scroll"><table><tr><th>Grandezza</th><th>Espressione</th><th>Valore</th></tr>${righe}</table></div>`;
+}
+
+// ---------- schede ----------
+for (const b of document.querySelectorAll("[data-scheda]")) {
+  b.onclick = () => {
+    for (const x of document.querySelectorAll("[data-scheda]")) x.setAttribute("aria-selected", x === b);
+    for (const p of document.querySelectorAll(".pannello")) p.hidden = p.id !== b.dataset.scheda;
+    try { localStorage.setItem("scheda", b.dataset.scheda); } catch {}
+  };
+}
+
+// ---------- argomenti ----------
+async function caricaArgomenti() {
+  const dati = await (await fetch("argomenti.json")).json();
+  argomenti = Object.fromEntries(Object.entries(dati).filter(([k]) => !k.startsWith("_")));
+  for (const sel of [$("argomento"), $("argomentoEst")]) {
+    for (const [k, v] of Object.entries(argomenti)) sel.add(new Option(v.nome, k));
+    sel.onchange = () => {
+      try { localStorage.setItem("argomento", sel.value); } catch {}
+      if (sel.id === "argomentoEst") aggiornaPromptEsterno();
+    };
+    try { const a = localStorage.getItem("argomento"); if (a && argomenti[a]) sel.value = a; } catch {}
+  }
+  aggiornaPromptEsterno();
+}
+
+// ---------- modalità 1: AI nel telefono ----------
+async function modelloScaricato() {
+  try {
+    const c = await caches.open(CACHE);
+    const chiavi = await c.keys();
+    return chiavi.some((r) => r.url.includes("decoder_model_merged_q2f16.onnx_data"));
+  } catch { return false; }
+}
+
+async function controllaDispositivo() {
+  const gpu = "gpu" in navigator && (await navigator.gpu.requestAdapter().catch(() => null));
+  const scaricato = await modelloScaricato();
+  let spazio = "";
+  try {
+    const s = await navigator.storage.estimate();
+    spazio = ` · spazio disponibile per l'app: ${(s.quota / 1e9).toFixed(1)} GB`;
+  } catch {}
+  $("dispositivo").innerHTML =
+    (gpu ? "✓ WebGPU disponibile (usa la scheda grafica del telefono)" : "✗ WebGPU non disponibile: il modello userebbe solo il processore, molto lento. Serve iOS 26 o Chrome recente su Android.") +
+    "<br>" + (scaricato ? "✓ Modello già scaricato: funziona offline" : "Modello non ancora scaricato (~2,6 GB, serve il Wi-Fi una volta sola)") + spazio;
+  $("btnCarica").textContent = scaricato ? "Carica il modello" : "Scarica e carica il modello (2,6 GB)";
+  $("btnElimina").hidden = !scaricato;
+  return !!gpu;
+}
+
+$("btnCarica").onclick = async () => {
+  $("btnCarica").disabled = true;
+  const el = $("statoModello");
+  try {
+    if (navigator.storage?.persist) await navigator.storage.persist(); // chiede di non cancellare il modello
+    if (!T) {
+      stato(el, "Avvio della libreria…");
+      T = await import(LIBRERIA);
+      T.env.allowLocalModels = false;
+      T.env.backends.onnx.wasm.wasmPaths = {
+        mjs: new URL("lib/ort-wasm-simd-threaded.asyncify.mjs", location.href).href,
+        wasm: new URL("lib/ort-wasm-simd-threaded.asyncify.wasm", location.href).href,
+      };
+    }
+    const gpu = "gpu" in navigator && (await navigator.gpu.requestAdapter().catch(() => null));
+    const file = {};
+    const progresso = (i) => {
+      if (i.status === "progress" && i.total) {
+        file[i.file] = [i.loaded, i.total];
+        const [l, t] = Object.values(file).reduce((a, [x, y]) => [a[0] + x, a[1] + y], [0, 0]);
+        stato(el, `Scaricamento: ${mb(l)} di ${mb(t)} (${Math.floor((100 * l) / t)}%) — non chiudere l'app`);
+      } else if (i.status === "ready" || i.status === "done") {
+        stato(el, "Preparazione del modello in memoria… (può richiedere un minuto)");
+      }
+    };
+    processor = await T.AutoProcessor.from_pretrained(MODELLO, { progress_callback: progresso });
+    model = await T.Gemma4ForConditionalGeneration.from_pretrained(MODELLO, {
+      dtype: DTYPE, device: gpu ? "webgpu" : "wasm", progress_callback: progresso,
+    });
+    stato(el, "Modello pronto ✓");
+    $("lavoro").hidden = false;
+    $("btnCarica").hidden = true;
+  } catch (e) {
+    console.error(e);
+    stato(el, "Errore: " + (e?.message || e) + " — se il telefono ha poca memoria, usa la modalità «Con app esterna».", true);
+    $("btnCarica").disabled = false;
+  }
+  controllaDispositivo();
+};
+
+$("btnElimina").onclick = async () => {
+  if (!$("btnElimina").dataset.conferma) {
+    $("btnElimina").dataset.conferma = "1";
+    $("btnElimina").textContent = "Tocca di nuovo per confermare";
+    return;
+  }
+  await caches.delete(CACHE);
+  delete $("btnElimina").dataset.conferma;
+  $("btnElimina").textContent = "Elimina il modello dal telefono";
+  stato($("statoModello"), "Modello eliminato.");
+  controllaDispositivo();
+};
+
+$("foto").onchange = async () => {
+  try {
+    foto = await Promise.all([...$("foto").files].map((f) => riduci(f)));
+    $("anteprime").innerHTML = foto.map((s) => `<img src="${s}" alt="foto del problema">`).join("");
+    $("btnLeggi").disabled = foto.length === 0;
+  } catch (e) { stato($("statoLeggi"), e.message, true); }
+};
+
+// Esegue il modello mostrando il testo man mano che arriva. Restituisce il testo grezzo.
+async function genera({ sistema, testo, immagini = [], maxToken, pensa, suTesto }) {
+  const contenuto = [...immagini.map(() => ({ type: "image" })), { type: "text", text: testo }];
+  const messaggi = [...(sistema ? [{ role: "system", content: sistema }] : []), { role: "user", content: contenuto }];
+  const prompt = processor.apply_chat_template(messaggi, { enable_thinking: pensa, add_generation_prompt: true });
+  const img = immagini.length ? await Promise.all(immagini.map((s) => T.load_image(s))) : null;
+  processor.image_processor.max_soft_tokens = $("dettaglio").checked ? 560 : 280;
+  const inputs = await processor(prompt, img, null, { add_special_tokens: false });
+  let grezzo = "";
+  fermatore = new T.InterruptableStoppingCriteria();
+  const streamer = new T.TextStreamer(processor.tokenizer, {
+    skip_prompt: true, skip_special_tokens: false,
+    callback_function: (pezzo) => { grezzo += pezzo; suTesto(grezzo); },
+  });
+  await model.generate({ ...inputs, max_new_tokens: maxToken, do_sample: false, streamer, stopping_criteria: fermatore });
+  fermatore = null;
+  return grezzo;
+}
+
+function occupato(si) {
+  for (const id of ["btnLeggi", "btnRisolvi"]) $(id).disabled = si;
+  $("btnFerma").hidden = !si;
+}
+$("btnFerma").onclick = () => fermatore?.interrupt();
+
+$("btnLeggi").onclick = async () => {
+  occupato(true);
+  const t0 = Date.now();
+  stato($("statoLeggi"), "Sto leggendo la foto…");
+  try {
+    const grezzo = await genera({
+      testo: P.TRASCRIZIONE, immagini: foto, maxToken: 700, pensa: false,
+      suTesto: (g) => { $("testo").value = pulisci(g).risposta; stato($("statoLeggi"), `Sto leggendo la foto… ${Math.round((Date.now() - t0) / 1000)} s`); },
+    });
+    $("testo").value = pulisci(grezzo).risposta;
+    stato($("statoLeggi"), "Fatto. Controlla e correggi il testo qui sotto.");
+  } catch (e) { stato($("statoLeggi"), "Errore: " + (e?.message || e), true); }
+  occupato(false);
+};
+
+$("btnRisolvi").onclick = async () => {
+  const testo = $("testo").value.trim();
+  if (!testo) return stato($("statoRisolvi"), "Scrivi o leggi prima il testo del problema.", true);
+  occupato(true);
+  $("risultato").hidden = false;
+  $("verifica").innerHTML = "";
+  const pensa = $("pensa").checked;
+  const t0 = Date.now();
+  try {
+    const grezzo = await genera({
+      sistema: P.risoluzione(argomenti[$("argomento").value]), testo: "Ecco il problema:\n\n" + testo,
+      maxToken: pensa ? 3000 : 1500, pensa,
+      suTesto: (g) => {
+        const { pensiero, risposta } = pulisci(g);
+        $("pensiero").hidden = !pensiero;
+        $("pensieroTesto").textContent = pensiero;
+        $("soluzione").textContent = risposta || (pensiero ? "(sta ragionando…)" : "");
+        stato($("statoRisolvi"), `Sto risolvendo… ${Math.round((Date.now() - t0) / 1000)} s`);
+      },
+    });
+    const { risposta } = pulisci(grezzo);
+    $("soluzione").textContent = risposta.replace(/```(?:calcoli|calc|python)?[ \t]*\n[\s\S]*?```\s*$/, "").trim();
+    mostraVerifica($("verifica"), risposta);
+    stato($("statoRisolvi"), `Fatto in ${Math.round((Date.now() - t0) / 1000)} s.`);
+  } catch (e) { stato($("statoRisolvi"), "Errore: " + (e?.message || e), true); }
+  occupato(false);
+};
+
+// ---------- modalità 2: con app esterna ----------
+function aggiornaPromptEsterno() {
+  const a = argomenti[$("argomentoEst").value];
+  if (a) $("promptEst").value = P.esterno(a);
+}
+$("btnCopia").onclick = async () => {
+  try {
+    await navigator.clipboard.writeText($("promptEst").value);
+    stato($("statoCopia"), "Copiato ✓ Ora incollalo nell'app insieme alla foto.");
+  } catch {
+    $("promptEst").select();
+    stato($("statoCopia"), "Copia automatica non riuscita: il testo è selezionato, usa «Copia» del telefono.");
+  }
+};
+$("btnVerificaEst").onclick = () => mostraVerifica($("verificaEst"), $("rispostaEst").value);
+
+// ---------- avvio ----------
+try { const s = localStorage.getItem("scheda"); if (s) document.querySelector(`[data-scheda="${s}"]`)?.click(); } catch {}
+caricaArgomenti().catch((e) => stato($("statoModello"), "Errore nel caricare gli argomenti: " + e.message, true));
+controllaDispositivo();
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});

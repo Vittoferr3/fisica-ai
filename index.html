@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Fisica AI</title>
+<meta name="theme-color" content="#1f3a8a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Fisica AI">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icona-180.png">
+<style>
+  :root { color-scheme: light dark;
+    --bg: light-dark(#f4f5f8, #111318); --card: light-dark(#fff, #1b1e25); --ink: light-dark(#18202c, #e7eaf0);
+    --tenue: light-dark(#5b6675, #9aa4b2); --acc: light-dark(#1f4fd1, #7fa4ff); --bordo: light-dark(#dde1e8, #2e3440);
+    --err: light-dark(#b3261e, #ff8a80); }
+  * { box-sizing: border-box; min-width: 0; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 -apple-system, system-ui, sans-serif;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+  main { max-width: 760px; margin: 0 auto; padding: 16px 14px 48px; }
+  h1 { font-size: 1.6rem; margin: 8px 0 2px; }
+  .sotto { color: var(--tenue); margin: 0 0 14px; }
+  .schede { display: flex; gap: 6px; margin-bottom: 14px; }
+  .schede button { flex: 1; background: var(--card); color: var(--ink); border: 1px solid var(--bordo); margin: 0; }
+  .schede button[aria-selected="true"] { background: var(--acc); color: #fff; border-color: var(--acc); }
+  section { background: var(--card); border: 1px solid var(--bordo); border-radius: 14px; padding: 14px; margin-bottom: 14px; }
+  h2 { font-size: 1.05rem; margin: 0 0 10px; }
+  h3 { font-size: 1rem; margin: 18px 0 6px; }
+  label { display: block; font-weight: 600; margin: 10px 0 6px; }
+  label.opz { display: flex; gap: 10px; align-items: center; font-weight: 400; }
+  label.opz input { width: 22px; height: 22px; }
+  select, textarea, input[type=file] { width: 100%; font: inherit; font-size: 16px; color: inherit; background: var(--bg);
+    border: 1px solid var(--bordo); border-radius: 10px; padding: 10px; }
+  textarea { min-height: 220px; font-family: ui-monospace, Menlo, monospace; font-size: 14px; }
+  button { font: inherit; font-weight: 600; min-height: 44px; background: var(--acc); color: #fff; border: 0;
+    border-radius: 10px; padding: 10px 18px; margin-top: 10px; cursor: pointer; }
+  button.secondario { background: transparent; color: var(--acc); border: 1px solid var(--bordo); }
+  button:disabled { opacity: .45; }
+  button:focus-visible, select:focus-visible, textarea:focus-visible { outline: 3px solid var(--acc); outline-offset: 2px; }
+  .stato, .nota { color: var(--tenue); font-size: 14px; margin: 8px 0 0; }
+  .errore { color: var(--err); }
+  .anteprime { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+  .anteprime img { max-height: 120px; max-width: 100%; border-radius: 8px; border: 1px solid var(--bordo); }
+  .soluzione { white-space: pre-wrap; overflow-wrap: anywhere; }
+  details { margin: 8px 0; color: var(--tenue); font-size: 14px; }
+  details div { white-space: pre-wrap; margin-top: 6px; }
+  .scroll { overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; font-size: 14px; }
+  td, th { border-bottom: 1px solid var(--bordo); padding: 6px; text-align: left; font-family: ui-monospace, Menlo, monospace; }
+  th { font-family: inherit; color: var(--tenue); }
+  td.num { text-align: right; white-space: nowrap; }
+  ol { padding-left: 20px; margin: 6px 0; }
+  .avviso { border-left: 4px solid var(--acc); padding: 8px 12px; background: var(--bg); border-radius: 6px; font-size: 14px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Fisica AI</h1>
+  <p class="sotto">Risolve problemi di fisica da una foto, senza internet.</p>
+
+  <div class="schede" role="tablist">
+    <button data-scheda="interna" aria-selected="true" role="tab">AI nel telefono</button>
+    <button data-scheda="esterna" aria-selected="false" role="tab">Con app esterna</button>
+  </div>
+
+  <!-- ===== Modalità 1: il modello gira dentro questa app ===== -->
+  <div class="pannello" id="interna">
+    <section>
+      <h2>Modello</h2>
+      <p class="nota" id="dispositivo">Controllo il telefono…</p>
+      <p class="avviso">Su iPhone con 6 GB di memoria o meno il modello è <b>al limite</b>: se l'app si chiude o si ricarica
+        da sola, il telefono non ha abbastanza memoria. In quel caso usa la scheda «Con app esterna».</p>
+      <button id="btnCarica">Carica il modello</button>
+      <button id="btnElimina" class="secondario" hidden>Elimina il modello dal telefono</button>
+      <p class="stato" id="statoModello"></p>
+    </section>
+
+    <div id="lavoro" hidden>
+      <section>
+        <h2>1 · Foto e argomento</h2>
+        <label for="argomento">Argomento</label>
+        <select id="argomento"></select>
+        <label for="foto">Foto del problema</label>
+        <input type="file" id="foto" accept="image/*" multiple>
+        <div class="anteprime" id="anteprime"></div>
+        <label class="opz"><input type="checkbox" id="dettaglio"> Lettura più dettagliata (più lenta, più memoria)</label>
+        <button id="btnLeggi" disabled>Leggi la foto</button>
+        <p class="stato" id="statoLeggi"></p>
+      </section>
+
+      <section>
+        <h2>2 · Controlla il testo</h2>
+        <p class="nota">Il modello può leggere male numeri, esponenti e figure: correggi qui. Puoi anche scrivere il problema a mano.</p>
+        <textarea id="testo" placeholder="Il testo del problema comparirà qui…"></textarea>
+        <label class="opz"><input type="checkbox" id="pensa"> Ragionamento approfondito (più lento, a volte più preciso)</label>
+        <button id="btnRisolvi">Risolvi</button>
+        <button id="btnFerma" class="secondario" hidden>Ferma</button>
+        <p class="stato" id="statoRisolvi"></p>
+      </section>
+
+      <section id="risultato" hidden>
+        <h2>3 · Soluzione</h2>
+        <details id="pensiero" hidden><summary>Ragionamento del modello</summary><div id="pensieroTesto"></div></details>
+        <div class="soluzione" id="soluzione"></div>
+        <div id="verifica"></div>
+      </section>
+    </div>
+  </div>
+
+  <!-- ===== Modalità 2: app esterna (es. Google AI Edge Gallery) ===== -->
+  <div class="pannello" id="esterna" hidden>
+    <section>
+      <h2>Come funziona</h2>
+      <ol>
+        <li>Installa <b>Google AI Edge Gallery</b> dall'App Store e scarica dentro l'app il modello <b>Gemma 4 E2B</b>
+          (va bene anche offline, dopo il download).</li>
+        <li>Qui sotto scegli l'argomento e tocca <b>Copia istruzioni</b>.</li>
+        <li>Nell'app apri <b>Ask Image</b>, allega la foto del problema e incolla le istruzioni.</li>
+        <li>Copia la risposta dell'app e incollala qui sotto per <b>verificare i calcoli</b>.</li>
+      </ol>
+    </section>
+    <section>
+      <h2>Istruzioni da incollare</h2>
+      <label for="argomentoEst">Argomento</label>
+      <select id="argomentoEst"></select>
+      <label for="promptEst">Testo</label>
+      <textarea id="promptEst" readonly></textarea>
+      <button id="btnCopia">Copia istruzioni</button>
+      <p class="stato" id="statoCopia"></p>
+    </section>
+    <section>
+      <h2>Verifica la risposta</h2>
+      <label for="rispostaEst">Incolla qui la risposta dell'app</label>
+      <textarea id="rispostaEst" placeholder="…deve contenere il blocco ```calcoli"></textarea>
+      <button id="btnVerificaEst">Verifica i calcoli</button>
+      <div id="verificaEst"></div>
+    </section>
+  </div>
+
+  <p class="nota">Funziona senza internet dopo la prima apertura. I modelli piccoli sbagliano: controlla sempre il ragionamento.</p>
+</main>
+<script type="module" src="app.js"></script>
+</body>
+</html>
